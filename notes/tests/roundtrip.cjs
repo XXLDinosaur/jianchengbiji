@@ -16,7 +16,7 @@ const assert = require('node:assert/strict');
   const env = {...process.env, MOYE_TEST_PROFILE:path.join(temp,'profile')}; delete env.ELECTRON_RUN_AS_NODE;
   app = await electron.launch({executablePath:process.env.EDITOR_TEST_EXECUTABLE||require('electron'),args:process.env.EDITOR_TEST_EXECUTABLE?[file]:[root,file],env});
   const page = await app.firstWindow(); page.setDefaultTimeout(12000);
-  await page.waitForSelector('.tiptap h1');await page.locator('#guideClose').click(); 
+  await page.waitForSelector('.tiptap h1');await page.locator('#usageGuide[hidden]').waitFor({state:'attached'});
   const shape = () => page.locator('.tiptap').evaluate(el => ({
    empty:[...el.children].filter(p => p.tagName==='P'&&!p.textContent&&!p.querySelector('img')).length,
    cells:[...el.querySelectorAll('th,td')].map(c=>({tag:c.tagName,colspan:c.getAttribute('colspan'),rowspan:c.getAttribute('rowspan'),width:c.getAttribute('colwidth'),text:c.textContent})),
@@ -24,7 +24,7 @@ const assert = require('node:assert/strict');
   }));
   const before = await shape(); assert.equal(before.empty,2);
   await page.locator('.tiptap').press('Control+End'); await page.keyboard.insertText('修改');
-  await page.locator('#saveBtn').click(); await page.waitForFunction(()=>document.querySelector('#saveState').textContent==='已保存');
+  await page.locator('#fileMenuBtn').click();await page.locator('#saveBtn').click(); await page.waitForFunction(()=>document.querySelector('#saveState').textContent==='已保存');
   await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},file);
   await page.reload(); await page.waitForFunction(()=>document.querySelector('.tiptap')?.textContent.includes('结尾修改'));
   assert.deepEqual(await shape(),before,'Editing then reopening must preserve empty paragraphs, merged cells and image width');

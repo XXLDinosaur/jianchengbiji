@@ -15,7 +15,10 @@ export function mountGuide({name,notes=false,pages}){
  for(const [id,target] of [['guideNew','newBtn'],['guideOpen','openBtn']])dialog.querySelector('#'+id).onclick=()=>{close();document.getElementById(target).click();};
  document.addEventListener('click',e=>{if(!dialog.hidden&&e.target.closest('#documentTabs .document-tab,#vaultTree .vault-row,#newBtn,#openBtn,#floatNewDocument,#floatOpenDocument'))close();},true);
  document.addEventListener('keydown',e=>{if(e.key==='F1'){e.preventDefault();open();}else if(e.key==='Escape'&&!dialog.hidden&&!document.querySelector('dialog[open]')){e.preventDefault();close();}else if((e.ctrlKey||e.metaKey)&&['n','o'].includes(e.key.toLowerCase()))close();});
- let seen=false;try{seen=!!localStorage.getItem(key);}catch{}if(!seen||document.body.classList.contains('workspace-empty'))open();
+ dialog.showFirstRun=()=>{
+  let seen=false;try{seen=!!localStorage.getItem(key);}catch{}
+  if(!seen)open();
+ };
 }
 
 

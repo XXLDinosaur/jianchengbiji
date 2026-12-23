@@ -1,6 +1,6 @@
 {
   "name": "chengjian-notes",
-  "version": "0.10.4",
+  "version": "0.10.6",
   "description": "简成笔记 — 本地仓库与文档编辑",
   "author": "成简",
   "license": "MIT",
@@ -8,6 +8,7 @@
   "scripts": {
     "test:drop": "node tests/document-drop.cjs",
     "test:editor": "node tests/editing-parity.cjs",
+    "test:highlight": "npm run build && node tests/typing-highlight.cjs",
     "test:parity": "node tests/editor-core-parity.cjs",
     "test:updates": "node --test tests/updates.test.cjs && node tests/updates-ui.cjs",
     "icon": "node scripts/build-icon.cjs",
@@ -25,6 +26,7 @@
     "test:ui-v8": "node tests/ui-v8.cjs",
     "installer:msi": "npm run build && electron-builder --win msi --x64",
     "test:workspace": "npm run build && node tests/search.cjs && node --test tests/research.test.cjs && node tests/search-ui.cjs && node tests/research-ui.cjs && node tests/sidebar-upgrade.cjs && node tests/chapter-word.cjs && node tests/tags.cjs",
+    "test:selection": "node tests/navigation-selection.cjs",
     "test:welcome": "node tests/welcome-guide.cjs"
   },
   "devDependencies": {
@@ -56,7 +58,7 @@
     "appId": "local.chengjian.notes",
     "productName": "简成笔记",
     "directories": {
-      "output": "发行版/MSI/0.10.4"
+      "output": "发行版/MSI/0.10.6"
     },
     "files": [
       "src/main.cjs",

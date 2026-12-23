@@ -5,22 +5,37 @@
 
 本地优先的 Windows Markdown 写作软件。直接编辑排版后的内容，文档保存在自己的电脑中。
 
-| 产品 | 当前版本 | 定位 | 源码 |
+| 产品 | 源码版本 | 定位 | 源码 |
 | --- | --- | --- | --- |
-| 简成文档（原名成简） | 0.5.11 | 专注单篇文档写作与记录，不包含仓库管理 | 本仓库根目录 |
-| 简成笔记 | 0.10.4 | 相同的编辑能力，加上本地仓库、文件夹和多文档标签管理 | [notes/](notes/) |
+| 简成文档（原名成简） | 0.5.13 | 直接打开 Markdown，多篇切换或分窗口对照 | 本仓库根目录 |
+| 简成笔记 | 0.10.6 | 用本地仓库、文件夹、标签和全文搜索整理资料 | [notes/](notes/) |
 
 ## 下载与本次更新
 
-**2026 年 11 月 27 日发布** · Windows x64 · [完整发布说明与 SHA-256 校验文件](https://github.com/XXLDinosaur/jianchengbiji/releases/tag/documents-v0.5.11-notes-v0.10.4)
+Windows x64 · [正式版说明](https://github.com/XXLDinosaur/jianchengbiji/releases/tag/documents-v0.5.13-notes-v0.10.6) · [SHA-256 校验文件](https://github.com/XXLDinosaur/jianchengbiji/releases/download/documents-v0.5.13-notes-v0.10.6/SHA256SUMS.txt)
 
-| 简成文档 0.5.11 | 简成笔记 0.10.4 |
+| 简成文档 0.5.13 | 简成笔记 0.10.6 |
 | --- | --- |
-| [下载文档版 MSI](https://github.com/XXLDinosaur/jianchengbiji/releases/download/documents-v0.5.11-notes-v0.10.4/Jiancheng-Documents-0.5.11-x64.msi) | [下载笔记版 MSI](https://github.com/XXLDinosaur/jianchengbiji/releases/download/documents-v0.5.11-notes-v0.10.4/Jiancheng-Notes-0.10.4-x64.msi) |
+| [下载文档版 MSI](https://github.com/XXLDinosaur/jianchengbiji/releases/download/documents-v0.5.13-notes-v0.10.6/Jiancheng-Documents-0.5.13-x64.msi) | [下载笔记版 MSI](https://github.com/XXLDinosaur/jianchengbiji/releases/download/documents-v0.5.13-notes-v0.10.6/Jiancheng-Notes-0.10.6-x64.msi) |
 
-### 两款软件都可以拖入 Markdown、检查更新
+### 多篇切换和分窗对照
 
-- **拖入文档**　在 Windows 文件资源管理器中选中 `.md` 文件，拖到编辑区即可打开。简成文档每次打开一篇；简成笔记可一次拖入多篇，每篇在独立标签页打开，保存时写回原文件。拖入图片会插入正文，文档和图片请分开拖。
+用**简成文档**连续打开几份 Markdown，文件会出现在窗口顶部。左右拖动标签可以调整顺序。向下拖离标签栏，看到提示后松开，就能把文档移到独立窗口。也可以右击标签，选择「移到独立窗口」。
+
+**简成笔记**沿用现有操作。在仓库里连续点击多篇笔记，会依次打开标签。要分窗对照，右击文件并选择「在新窗口中打开」。从资源管理器用简成笔记打开另一篇文件时，仍会单独开窗。
+
+### 两款软件都支持调整侧栏和查看选区字数
+
+- 拖动左侧栏的右边缘调整宽度，双击分隔线恢复默认。侧栏会记住上次的宽度，长标题自动换行。
+- 选中一段正文，右下角会同时显示选中字数和全文字数，例如 **200/25,962 字**。取消选择后只显示总字数。空格和换行不计入字数。
+- 连续打开文件时沿用已保存的主题，直接显示正文。按 **F1** 可以随时查看使用指南。
+- 点 **突出 ▾**，开启 **输入时自动高亮**，边写边标记新增的批注。
+
+![简成文档同时打开三份示例文档，左侧显示可调宽的目录，右下角显示选区字数](docs/images/documents-tabs.png)
+
+### 拖入文档与检查更新
+
+- **拖入文档**　在 Windows 文件资源管理器中选中 `.md` 文件，拖到编辑区即可打开。两款软件都可一次拖入多篇，每篇在独立标签页打开，保存时写回原文件。拖入图片会插入正文，文档和图片请分开拖。
 - **检查更新**　启动后会自动检查新版，也可点右上角 **文件 → 检查更新…**。发现新版时，选 **稍后提醒** 可继续写作。要更新时，点 **下载安装包** 并选择保存位置，通过 SHA-256 校验后，再点 **打开安装向导**。
 
 下图为简成笔记的「文件」菜单。「检查更新…」在菜单下方，简成文档也从这里进入。
@@ -43,19 +58,31 @@
 
 ![按章节导出 Word 对话框，研究问题排在阅读摘录之前，可调整顺序或添加章节](docs/images/release-chapters.png)
 
-本版已移除简成笔记的会议面板和周会模板。以前写的会议纪要仍可从原文件夹作为普通笔记打开。
+以前写的会议纪要仍可从原文件夹作为普通笔记打开。
 
 Windows 安装包未进行代码签名。历次改动见 [更新记录](CHANGELOG.md)。
 
 ## 界面与功能
 
-### 简成文档：打开一份文档，安静写完一个想法
+### 改文章时，边写批注边高亮
+
+两款软件的工具栏里都有这个开关。
+
+1. 点 **突出** 右边的 **▾**，打开 **输入时自动高亮**。默认是黄色，点色块可以换色。
+2. 把光标放到原文旁边，直接输入批注。换行或跳到下一处，新增文字仍会高亮，原文保持原样。
+3. 写完批注，先取消文字选区，再点一下亮起的 **突出**，即可继续输入普通正文。也可以从下拉菜单关闭开关。
+
+![突出菜单中的输入时自动高亮开关、九种颜色和两条黄色批注](docs/images/typing-highlight.png)
+
+保存后，高亮会保留在文档里。重新启动软件时，开关默认关闭。
+
+### 用简成文档写草稿、对照不同版本
 
 适合日常记录、文章草稿与独立文档。直接在纸张区域编辑，标题、图片、表格和格式工具就在手边。无需先建立仓库。
 
 ![简成文档：简洁工具栏与图文编辑界面](docs/images/documents.png)
 
-### 简成笔记：从一篇笔记，生长为自己的资料库
+### 用简成笔记整理自己的资料库
 
 保留相同的编辑体验，增加本地仓库、文件夹、文档标签与内部链接。适合整理项目资料、学习笔记和长期专题。
 
@@ -67,8 +94,10 @@ Windows 安装包未进行代码签名。历次改动见 [更新记录](CHANGELO
 | 目录、查找、替换、主题与浮窗 | ✓ | ✓ |
 | 富文本复制、PDF、独立 HTML | ✓ | ✓ |
 | 仓库与文件夹管理 | — | ✓ |
-| 多文档标签与仓库内文档链接 | — | ✓ |
-| 更适合 | 专注写一篇文档 | 写作与资料整理 |
+| 多文档标签与独立窗口 | ✓ | ✓ |
+| 拖出标签分窗 | ✓ | — |
+| 仓库内部链接与全文搜索 | — | ✓ |
+| 更适合 | 直接编辑与多篇对照 | 写作与资料整理 |
 
 ### 从写好，到分享出去
 
@@ -76,9 +105,9 @@ Windows 安装包未进行代码签名。历次改动见 [更新记录](CHANGELO
 
 ![文件菜单中的保存、打印和导出功能](docs/images/file-menu.png)
 
-### 第一次打开，就有上手说明
+### 查看使用指南
 
-使用首页直接显示在软件的文档区域，可离线查看。按 F1 或从「文件 → 帮助」随时回来，逐步了解编辑、图片表格、保存导出与快捷键。
+未打开文件时可在工作区查看离线使用指南。按 F1 或从「文件 → 帮助」随时回来，逐步了解编辑、图片表格、保存导出与快捷键。
 
 ![软件内部的功能介绍与使用首页](docs/images/welcome.png)
 
@@ -132,12 +161,16 @@ npm run installer:msi
 
 安装产物位于各自目录的 `发行版/MSI/<版本>/`。`npm run pack` 生成免安装程序目录。界面测试需要交互式桌面会话，使用独立临时用户配置。
 
+在任一产品目录运行 `npm run test:highlight`，可重新构建编辑器并验证输入高亮、中文输入法、切换颜色、撤销和保存。
+
 ```sh
 npm run build
 node --test tests/core.test.mjs
 node tests/exports.cjs
 npm run test:welcome
 ```
+
+在根目录运行 `npm run test:tabs` 可验证文档标签、分窗和保存冲突。进入 notes 目录构建后运行 `npm run test:selection` 可验证笔记侧栏、字数和连续打开。两处都可运行 `npm run test:parity` 检查共用编辑模块。
 
 ## 架构与代码导览
 
@@ -151,6 +184,8 @@ Electron 44 主进程负责窗口、文件、剪贴板与打印；preload 提供
 | 富文本、PDF、HTML 导出 | `src/export-ui.js`、`src/export-content.js`、`src/exports.cjs` |
 | 文件菜单与内置首页 | `src/file-menu.js`、`src/welcome-guide.js`、`src/welcome-home.css` |
 | 编号与格式刷 | `src/block-format.js`、`src/editor-features.js` |
+| 手动突出与输入时自动高亮 | `src/highlight.js`、`tests/typing-highlight.cjs` |
+| 文档标签与分窗 | `src/document-tabs.js`、`src/tab-bar.js`、`src/document-windows.cjs` |
 | 仓库与多文档 | `notes/src/vaults.cjs` 及笔记版界面模块 |
 | 构建与回归 | `scripts/`、`tests/`，笔记版有独立同名目录 |
 

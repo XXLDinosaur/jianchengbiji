@@ -6,7 +6,7 @@ import {installGlassSelects} from './glass-selects.js';
 import {NoJump,installDocumentMenu} from './document-menu.js';
 import {installTabs} from './document-tabs.js';
 import {installVaults} from './vault-ui.js';
-import { Editor } from '@tiptap/core';
+import { Editor, getTextBetween, getTextSerializersFromSchema } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
 import { TableKit } from '@tiptap/extension-table';
@@ -54,7 +54,15 @@ function htmlFromMarkdown(text) {
   }
   return dom.innerHTML;
 }
-const snapshot = () => JSON.stringify(editor.getJSON());
+// One immutable revision can be checked several times by the editor, autosave and tabs.
+let lastDoc, lastSnapshot;
+function snapshot() {
+  if (lastDoc !== editor.state.doc) {
+    lastDoc = editor.state.doc;
+    lastSnapshot = JSON.stringify(lastDoc.toJSON());
+  }
+  return lastSnapshot;
+}
 const dirty = () => editor && snapshot() !== savedDocument;
 const serialize = () => dirty() ? markdown.turndown(editor.getHTML()) + '\n' : originalText;
 const autoEnabled = () => true;
@@ -68,14 +76,44 @@ function scheduleAutoSave(){
   },900);
 }
 
+const totals = new WeakMap();
+const number = new Intl.NumberFormat('zh-CN');
+const count = text => text.replace(/\s/g,'').length;
+function refreshCount() {
+  const {doc,selection}=editor.state;
+  // ProseMirror documents are immutable. Moving the caret or dragging a selection
+  // should not serialize the whole document, restart autosave or rebuild search.
+  if (!totals.has(doc)) totals.set(doc,count(editor.getText()));
+  const total=number.format(totals.get(doc));
+  let label=total+' 字', description='全文 '+label;
+  if (!selection.empty && !selection.node) {
+    const textSerializers=getTextSerializersFromSchema(editor.schema);
+    const selected=selection.ranges.reduce((sum,{$from,$to})=>
+      sum+count(getTextBetween(doc,{from:$from.pos,to:$to.pos},{textSerializers})),0);
+    const value=number.format(selected);
+    label=value+'/'+label;
+    description='选中 '+value+' 字，全文 '+total+' 字';
+  }
+  $('wordCount').textContent=label;
+  $('wordCount').setAttribute('aria-label',description);
+  $('wordCount').title=description;
+}
+
 function selectedImage() { const node = editor?.state.selection.node; return node?.type.name === 'image' ? node : null; }
 function refresh() {
   if (!editor) return;
   $('saveState').textContent = dirty() ? (!filePath && draftSnapshot===snapshot()?'草稿已保存':'未保存') : filePath ? '已保存' : '新文档';
   $('autoSaveHint').textContent = autoPaused ? '保存未完成，请检查后重试' : dirty() && draftSnapshot!==snapshot() ? '正在实时保存…' : '所有内容已实时保存';
-  $('wordCount').textContent = `${editor.getText().replace(/\s/g, '').length.toLocaleString()} 字`;
+
   $('status').textContent = filePath || '可拖入 Markdown 文档或图片'; $('status').title = filePath || '';
   api.dirty(dirty() || !!tabs?.anyDirty()); scheduleAutoSave(); document.dispatchEvent(new Event('document-updated'));
+  refreshSelection();
+}
+function refreshSelection() {
+  if (workspaceEmpty) {
+    $('wordCount').textContent = $('wordCount').title = '';
+    $('wordCount').removeAttribute('aria-label');
+  } else refreshCount();
   $('tableTools').hidden = !editor.isActive('table');
   
   $('blockType').value = String(editor.isActive('heading') ? editor.getAttributes('heading').level : 0);
@@ -112,9 +150,13 @@ function createEditor(content) {
   editor = new Editor({ element: $('editor'), extensions: [ListMedia,NoJump,Numbering, TextHighlight, Formula, HeadingListItem, WordStyles, WordText, StarterKit.configure({ listItem:false, link: { openOnClick: false, autolink:false, linkOnPaste:false, protocols:['note','zotero'] } }), RichImage.configure({ allowBase64: true, inline:true }), TableKit.configure({ table: { resizable: true } }), TaskList, TaskItem.configure({ nested: true, HTMLAttributes: { 'data-type': 'taskItem' } })], content: htmlFromMarkdown(content), editorProps: { attributes: { 'aria-label': '文档编辑区', spellcheck: 'false' }, handlePaste: (_view, event) => {
       const html=event.clipboardData?.getData('text/html') || '', plain=event.clipboardData?.getData('text/plain') || '';
       if (/mso-|<m:oMath|msEquation|<math\b/i.test(html)) {event.preventDefault();const from=editor.state.selection.from,to=editor.state.selection.to;locked(async()=>{const result=await checked(api.pasteWord({html,plain}));const normalized=normalizeWordHTML(result.html);editor.chain().insertContentAt({from,to},normalized).run();});return true;}
-      if ([...(event.clipboardData?.items || [])].some(item => item.type.startsWith('image/'))) { event.preventDefault(); importImages('paste'); return true; } return false; } }, onUpdate: refresh, onSelectionUpdate: ()=>{refresh();document.dispatchEvent(new Event("editor-caret"));} });
+      if ([...(event.clipboardData?.items || [])].some(item => item.type.startsWith('image/'))) { event.preventDefault(); importImages('paste'); return true; } return false; } }, onUpdate: refresh, onSelectionUpdate: event => {
+        if (event.editor !== editor) return;
+        refreshSelection();
+        document.dispatchEvent(new Event('editor-caret'));
+      } });
 }
-function emptyWorkspace(){load({path:null,name:"未命名.md",text:""});workspaceEmpty=true;document.body.classList.add("workspace-empty");editor.setEditable(false);document.querySelector(".format-actions").inert=true;$("saveBtn").disabled=true;$("printBtn").disabled=true;$("wordCount").textContent="";}
+function emptyWorkspace(){load({path:null,name:"未命名.md",text:""});workspaceEmpty=true;document.body.classList.add("workspace-empty");editor.setEditable(false);document.querySelector(".format-actions").inert=true;$("saveBtn").disabled=true;$("printBtn").disabled=true;refreshSelection();}
 function load(data) { workspaceEmpty=false;document.body.classList.remove("workspace-empty");document.querySelector(".format-actions").inert=false;$("saveBtn").disabled=false;$("printBtn").disabled=false; clearTimeout(autoTimer);autoPaused=false;draftSnapshot=''; filePath = data.path; originalText = data.text; createEditor(data.text); savedDocument = snapshot(); setFileName(data.name); $('encodingLabel').textContent = data.encoding === 'utf16le' ? 'UTF-16 LE' : 'UTF-8'; $('documentScroll').scrollTop = 0; refresh(); }
 async function locked(action) { if(autoPromise)await autoPromise; if (busy) return; busy = true; editor?.setEditable(false, false); document.querySelectorAll('.file-actions button').forEach(b => b.disabled = true); try { return await action(); } catch (e) { toast(e.message); } finally { busy = false; editor?.setEditable(!workspaceEmpty, false); document.querySelectorAll('.file-actions button').forEach(b => b.disabled = workspaceEmpty&&['saveBtn','printBtn','saveAsBtn'].includes(b.id)); } }
 async function save(saveAs = false, automatic = false) { if(workspaceEmpty)return false;
@@ -217,7 +259,7 @@ tabs=installTabs({empty:emptyWorkspace,api,checked,locked,load,canLeave,refresh,
  restore:data=>{load({path:data.path,name:data.name,text:data.originalText,encoding:data.encoding==='UTF-16 LE'?'utf16le':'utf8'});editor.commands.setContent(data.json,{emitUpdate:false});savedDocument=data.savedDocument;originalText=data.originalText;editor.commands.setTextSelection(Math.min(data.selection||1,editor.state.doc.content.size));$('documentScroll').scrollTop=data.scroll||0;refresh();}
 });
 $('newBtn').onclick=()=>locked(()=>tabs.open(null));
-installVaults({api,checked,locked,load,toast,tabs,getPath:()=>filePath,getEditor:()=>editor});
+installVaults({api,checked,locked,load,toast,tabs,startup,getPath:()=>filePath,getEditor:()=>editor});
 
 installDocumentMenu({getEditor:()=>editor,api,checked,locked,tabs,toast});
 

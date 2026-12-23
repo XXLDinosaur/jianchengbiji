@@ -8,11 +8,11 @@ const os = require('node:os');
   try {
     const env = { ...process.env, MOYE_TEST_PROFILE: temp }; delete env.ELECTRON_RUN_AS_NODE;
     const packaged = process.argv.includes('--packaged');
-    app = await electron.launch({ executablePath: packaged ? path.join(root, require('../package.json').build.directories.output, 'win-unpacked/成简.exe') : require('electron'), args: packaged ? [] : [root], env });
+    app = await electron.launch({ executablePath: packaged ? path.join(root, require('../package.json').build.directories.output, 'win-unpacked/简成文档.exe') : require('electron'), args: packaged ? [] : [root], env });
     const page = await app.firstWindow(); page.setDefaultTimeout(10000);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
     const press = async key => { await page.keyboard.press(key); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))); };
-    await page.waitForSelector('.tiptap'); await page.locator('#fileMenuBtn').click(); await page.locator('#autoSave').uncheck(); await page.locator('#fileMenuBtn').click(); await press('Control+n'); await page.waitForFunction(()=>document.querySelector('.tiptap').textContent==='');
+    await page.locator('#guideClose').click();await page.waitForSelector('.tiptap'); await page.locator('#fileMenuBtn').click(); await page.locator('#autoSave').uncheck(); await page.locator('#fileMenuBtn').click(); await press('Control+n'); await page.waitForFunction(()=>document.querySelector('.tiptap').textContent==='');
     const doc = page.locator('.tiptap'); await doc.click(); await page.keyboard.insertText('快捷键测试'); await press('Control+a');
     for (const [key, tag] of [['Control+b','strong'],['Control+i','em'],['Control+Shift+x','s']]) { await press(key); assert.equal(await doc.locator(tag).count(), 1); await press(key); assert.equal(await doc.locator(tag).count(), 0); }
     await press('Control+Home');

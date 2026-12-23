@@ -8,9 +8,9 @@ const os = require('node:os');
  try{
   const env={...process.env,MOYE_TEST_PROFILE:temp};delete env.ELECTRON_RUN_AS_NODE;
   const packaged=process.argv.includes('--packaged');
-  app=await electron.launch({executablePath:packaged?path.join(root,require('../package.json').build.directories.output,'win-unpacked/成简.exe'):require('electron'),args:packaged?[]:[root],env});
+  app=await electron.launch({executablePath:packaged?path.join(root,require('../package.json').build.directories.output,'win-unpacked/简成文档.exe'):require('electron'),args:packaged?[]:[root],env});
   const page=await app.firstWindow();page.setDefaultTimeout(10000);await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].showInactive());
-  await page.waitForSelector('.outline-item');
+  await page.locator('#guideClose').click();await page.waitForSelector('.outline-item');
   const file=path.join(temp,'目录.md');const paragraphs=('这是一段用于验证长文档浏览的正文。\n\n').repeat(30);
   await fs.writeFile(file,'# 全书\n\n## 同名章节\n\n'+paragraphs+'### 子章节\n\n'+paragraphs+'## 同名章节\n\n'+paragraphs+'###### 六级标题\n\n'+paragraphs+'```\n# 这不是标题\n```\n');
   await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},file);

@@ -1,7 +1,17 @@
 const fs=require('node:fs/promises'),path=require('node:path');
 class Vaults {
  constructor(config){this.config=config;this.recent=[];this.root=null;this.bookmarks={};this.names={};this.ids={};}
- async init(){try{const data=JSON.parse(await fs.readFile(this.config,'utf8'));this.recent=data.recent||[];this.bookmarks=data.bookmarks||{};this.names=data.names||{};this.ids=data.ids||{};for(const root of this.recent)this.ids[root] ||= require('node:crypto').randomUUID();if(data.root)await this.select(data.root);}catch{}return this.state();}
+ async init(){
+  try {
+   const data=JSON.parse(await fs.readFile(this.config,'utf8'));
+   this.recent=data.recent||[];this.bookmarks=data.bookmarks||{};this.names=data.names||{};this.ids=data.ids||{};
+   const needsIds=this.recent.some(root=>!this.ids[root]);
+   for(const root of this.recent)this.ids[root] ||= require('node:crypto').randomUUID();
+   // Additional windows read an existing vault without rewriting the shared preferences.
+   if(data.root)await this.select(data.root,needsIds || !this.ids[data.root] || this.recent[0]!==data.root);
+  }catch{}
+  return this.state();
+ }
  state(){return {root:this.root,recent:this.recent,bookmarks:this.bookmarks,names:this.names,ids:this.ids};}
  async createNote(parent, suggestedName, markdown) {
   if (typeof markdown !== 'string' || Buffer.byteLength(markdown) > 2_000_000) throw Error('模板内容无效或过大');
@@ -25,7 +35,7 @@ class Vaults {
   throw Error('同名文档过多，请更换标题');
  }
  async persist(){await fs.mkdir(path.dirname(this.config),{recursive:true});await fs.writeFile(this.config,JSON.stringify(this.state()));}
- async select(folder){const root=await fs.realpath(folder);if(!(await fs.stat(root)).isDirectory())throw Error('请选择文件夹');this.root=root;this.ids[root] ||= require('node:crypto').randomUUID();this.recent=[root,...this.recent.filter(p=>p!==root)].slice(0,15);await this.persist();return this.state();}
+ async select(folder,persist=true){const root=await fs.realpath(folder);if(!(await fs.stat(root)).isDirectory())throw Error('请选择文件夹');this.root=root;this.ids[root] ||= require('node:crypto').randomUUID();this.recent=[root,...this.recent.filter(p=>p!==root)].slice(0,15);if(persist)await this.persist();return this.state();}
 
  async manage(action,root,name){if(!this.recent.includes(root))throw Error('仓库不在列表中');if(action==='rename'){this.names[root]=this.name(name);}else if(action==='remove'){this.recent=this.recent.filter(p=>p!==root);if(this.root===root)this.root=null;}await this.persist();return this.state();}
  async moveRoot(root,parent){if(!this.recent.includes(root))throw Error('仓库不在列表中');const from=await fs.realpath(root),base=await fs.realpath(parent),target=path.join(base,path.basename(from));if(from===path.parse(from).root)throw Error('不能移动整个磁盘，请选择磁盘内的仓库文件夹');if(target===from)return this.state();const relative=path.relative(from,target);if(!relative||(!relative.startsWith('..')&&!path.isAbsolute(relative)))throw Error('不能移入仓库自身');try{await fs.lstat(target);throw Error('目标文件夹已存在');}catch(e){if(e.code!=='ENOENT')throw e;}

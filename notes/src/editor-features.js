@@ -1,12 +1,11 @@
 import { Extension, Node } from '@tiptap/core';
-import Highlight from '@tiptap/extension-highlight';
+export { TextHighlight } from './highlight.js';
 import katex from 'katex';
 
 export const Numbering = Extension.create({
   name:'numbering',
   addGlobalAttributes() { return [{ types:['orderedList'], attributes:{ numbering:{ default:'decimal', parseHTML:el=>el.getAttribute('data-numbering') || 'decimal', renderHTML:attrs=>({'data-numbering':attrs.numbering}) } } }]; }
 });
-export const TextHighlight = Highlight.configure({ multicolor:true });
 export const formulaHTML = latex => katex.renderToString(latex, { output:'mathml', throwOnError:true, trust:false, maxExpand:1000, maxSize:30 });
 export const Formula = Node.create({
   name:'formula', group:'inline', inline:true, atom:true, selectable:true,

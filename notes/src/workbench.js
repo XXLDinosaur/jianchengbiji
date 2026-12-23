@@ -1,4 +1,5 @@
 import { applyList, captureFormat, paintFormat } from './block-format.js';
+import { installHighlightControls } from './highlight.js';
 export function installWorkbench({getEditor,isBusy,toast,locked,rename}) {
  const $=id=>document.getElementById(id);
  const act=fn=>{if(!isBusy() && getEditor())fn(getEditor());};
@@ -7,10 +8,7 @@ export function installWorkbench({getEditor,isBusy,toast,locked,rename}) {
  const openMenu=name=>{const button=$(name+'MenuBtn'),menu=$(name+'Menu'),wasOpen=!menu.hidden;closeMenus();if(wasOpen)return;menu.hidden=false;button.setAttribute('aria-expanded','true');const box=button.parentElement.getBoundingClientRect();menu.style.left=Math.min(box.left,innerWidth-menu.offsetWidth-10)+'px';menu.style.top=box.bottom+6+'px';};
  for(const name of ['highlight','number']){$(name+'MenuBtn').onmousedown=e=>e.preventDefault();$(name+'MenuBtn').onclick=()=>openMenu(name);}
  document.addEventListener('pointerdown',e=>{if(!e.target.closest('.tool-popover,.split-tool'))closeMenus();});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenus();});window.addEventListener('resize',closeMenus);
- const colors={'黄色':'#fff176','橙色':'#ffb74d','红色':'#ef9a9a','粉色':'#f48fb1','紫色':'#ce93d8','蓝色':'#90caf9','青色':'#80deea','绿色':'#a5d6a7','灰色':'#cfd8dc'};
- for(const [name,color] of Object.entries(colors)){const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',name);b.style.background=color;b.dataset.color=color;b.onmousedown=e=>e.preventDefault();b.onclick=()=>act(e=>{e.chain().focus().setHighlight({color}).run();closeMenus();});$('highlightPalette').append(b);}
- $('highlightBtn').onmousedown=e=>e.preventDefault();$('highlightBtn').onclick=()=>act(e=>e.chain().focus().setHighlight({color:'#fff176'}).run());
- $('clearHighlight').onmousedown=e=>e.preventDefault();$('clearHighlight').onclick=()=>act(e=>{e.chain().focus().unsetHighlight().run();closeMenus();});
+ installHighlightControls({act,closeMenus});
  for(const [value,label] of Object.entries({decimal:'1. 2. 3.',chinese:'一、二、三、','chinese-paren':'（一）（二）（三）',paren:'（1）（2）（3）',circle:'① ② ③',alpha:'a. b. c.'})){const b=document.createElement('button');b.type='button';b.dataset.numbering=value;b.textContent=label;b.onmousedown=e=>e.preventDefault();b.onclick=()=>act(e=>{applyList(e,'orderedList',value);closeMenus();});$('numberMenu').append(b);}
  let brush=null,continuous=false,pointerStart=null;
  const syncSelection=e=>{const s=window.getSelection();if(!s?.anchorNode || !e.view.dom.contains(s.anchorNode) || !e.view.dom.contains(s.focusNode))return;try{const a=e.view.posAtDOM(s.anchorNode,s.anchorOffset),b=e.view.posAtDOM(s.focusNode,s.focusOffset);e.commands.setTextSelection({from:Math.min(a,b),to:Math.max(a,b)});}catch{}};

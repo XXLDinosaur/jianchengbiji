@@ -7,7 +7,7 @@ const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:
   const file=path.join(temp,'导出测试.md');
   await fs.writeFile(file,'# 导出测试\n\n**加粗** 与 [链接](https://example.com)\n\n<img src="image.svg" width="300">\n\n<table><tbody><tr><th colspan="2">合并标题</th></tr><tr><td>左栏</td><td>右栏</td></tr></tbody></table>\n\n'+Array.from({length:40},(_,i)=>'## 小节 '+(i+1)+'\n\n这是分页测试。保留清晰的正文、标题与足够的页边距。\n\n').join(''));
   const env={...process.env,MOYE_TEST_PROFILE:path.join(temp,'profile')};delete env.ELECTRON_RUN_AS_NODE;
-  app=await electron.launch({executablePath:process.env.EDITOR_TEST_EXECUTABLE||require('electron'),args:process.env.EDITOR_TEST_EXECUTABLE?[file]:[root,file],env});const page=await app.firstWindow();page.setDefaultTimeout(20000);await page.waitForSelector('.tiptap h1',{state:'attached'});await page.locator('#guideClose').click();
+  app=await electron.launch({executablePath:process.env.EDITOR_TEST_EXECUTABLE||require('electron'),args:process.env.EDITOR_TEST_EXECUTABLE?[file]:[root,file],env});const page=await app.firstWindow();page.setDefaultTimeout(20000);await page.waitForSelector('.tiptap h1',{state:'attached'});assert.equal(await page.locator('#guideClose').isVisible(),false);
   // Intercept writes to avoid replacing the user's clipboard during automation.
   await app.evaluate(({clipboard})=>{clipboard.write=data=>{global.exportClipboard=data;};});
   const click=async id=>{await page.locator('#fileMenuBtn').click();await page.locator(id).click();};

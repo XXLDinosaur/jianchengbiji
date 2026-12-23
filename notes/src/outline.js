@@ -84,9 +84,15 @@ schedule(true);
 
 function followCaret(){
  const selection=window.getSelection(),node=selection?.anchorNode;if(!node||!$('editor').contains(node))return;
- update();let index=-1;for(let i=0;i<headings.length;i++){if(headings[i].contains(node)||headings[i]===node||Boolean(headings[i].compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING))index=i;}
+ if(panel.hidden||list.hidden)return;
+ if(rebuild){rebuild=false;update();}
+ let index=-1;for(let i=0;i<headings.length;i++){if(headings[i].contains(node)||headings[i]===node||Boolean(headings[i].compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING))index=i;}
  if(index<0)return;while(rows[index]?.hidden&&parents[index]>=0)index=parents[index];for(let i=0;i<buttons.length;i++){if(i===index)buttons[i].setAttribute('aria-current','location');else buttons[i].removeAttribute('aria-current');}
  if(!panel.hidden&&!list.hidden){const r=buttons[index].getBoundingClientRect(),b=list.getBoundingClientRect();if(r.top<b.top||r.bottom>b.bottom)buttons[index].scrollIntoView({block:'nearest'});}
 }
-document.addEventListener('editor-caret',()=>requestAnimationFrame(followCaret));
-$('editor').addEventListener('click',()=>requestAnimationFrame(followCaret));
+let caretFrame=0;
+function scheduleCaret(){
+ if(!caretFrame&&!panel.hidden&&!list.hidden)caretFrame=requestAnimationFrame(()=>{caretFrame=0;followCaret();});
+}
+document.addEventListener('editor-caret',scheduleCaret);
+$('editor').addEventListener('click',scheduleCaret);

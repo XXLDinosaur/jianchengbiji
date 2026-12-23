@@ -109,7 +109,10 @@ async function run() {
     assert.equal((await fs.readdir(path.join(dir, '原始 文档.assets'))).length, 1);
 
     await drop(page, cdp, '.tiptap', files.other);
-    await waitForToast(page, /一次.*[一单1]|单个/);
+    await waitForFile(page, files.other.at(-1));
+    assert.equal(await page.locator('.document-tab').count(), 4);
+    await page.getByRole('tab',{name:'原始 文档.md'}).click();
+    await waitForFile(page, files.document);
     assert.equal(await page.locator('#status').getAttribute('title'), files.document);
     assert.match(await editor.innerText(), /写回原文/);
     assert.equal(await editor.locator('.rich-image img').count(), 2);
@@ -127,8 +130,14 @@ async function run() {
       };
     });
     await drop(page, cdp, '.tiptap', [files.other[0]]);
-    for (let i = 0; i < 40 && !(await app.evaluate(() => globalThis.dropPrompts.length)); i++) await delay(100);
-    assert.equal(await app.evaluate(() => globalThis.dropPrompts.length), 1, '拖入替换应询问是否保存');
+    await waitForFile(page, files.other[0]);
+    assert.equal(await app.evaluate(() => globalThis.dropPrompts.length), 0);
+    assert.equal(await page.locator('.document-tab').count(), 4);
+    await page.getByRole('tab',{name:'原始 文档.md'}).click();
+    await waitForFile(page,files.document);
+    await page.keyboard.press('Control+w');
+    await page.waitForFunction(()=>document.querySelector('.tiptap').isContentEditable);
+    assert.equal(await app.evaluate(() => globalThis.dropPrompts.length), 1, '关闭修改过的标签时应询问是否保存');
     await page.locator('.tiptap[contenteditable="true"]').waitFor();
     assert.equal(await page.locator('#status').getAttribute('title'), files.document);
     assert.match(await editor.innerText(), /取消时保留的草稿/);

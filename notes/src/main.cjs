@@ -2,13 +2,23 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard, net } = req
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+app.setName('简成笔记');
+app.setPath('userData', process.env.MOYE_TEST_PROFILE || path.join(app.getPath('appData'), 'ChengjianNotes'));
+// Keep the existing independent windows, but give Chromium only one owner of
+// the profile. Forward paths before loading the Markdown and export bundles.
+const launchFiles = argv => argv.filter(arg => typeof arg === 'string' && path.isAbsolute(arg) && /\.(md|markdown|mdown|txt)$/i.test(arg));
+const startupFiles = launchFiles(process.argv);
+if (!app.requestSingleInstanceLock({files:startupFiles})) {
+  app.quit();
+  return;
+}
+app.on('second-instance', (_event, argv, _cwd, data) => {
+  openWindows(launchFiles(Array.isArray(data?.files) ? data.files : argv));
+});
 const { readDocument, atomicSave, hash } = require('./files.cjs');
 const { relocateImages, prepareMarkdown } = require('../dist/document.cjs');
 const {renderVector}=require('./vector-image.cjs');
 const { collectResources, encodePath } = require('./resources.cjs');
-app.setName('简成笔记');
-app.setPath('userData', path.join(app.getPath('appData'), 'ChengjianNotes'));
-if (process.env.MOYE_TEST_PROFILE) app.setPath('userData', process.env.MOYE_TEST_PROFILE);
 const routes=new Map();
 // Serialize writes to the same file from different editor windows.
 const pendingWrites = new Map();
@@ -42,7 +52,11 @@ async function openFile(file) {
 function register(name,handler){registerRoute(name,win,handler);}
   updates ??= createUpdates({current:app.getVersion(),stateFile:path.join(app.getPath('userData'),'update-check.json'),
     fetch:(url,options)=>net.fetch(url,options),openExternal:url=>shell.openExternal(url),openPath:file=>shell.openPath(file)});
-  const {Vaults}=require('./vaults.cjs'); const vaults=new Vaults(path.join(app.getPath('userData'),'vaults.json'));await vaults.init();
+  const {Vaults}=require('./vaults.cjs');
+  const vaults=new Vaults(path.join(app.getPath('userData'),'vaults.json'));
+  // A slow or disconnected vault must not hold up an unrelated local file.
+  const vaultReady=vaults.init();
+  if(initialVault) { await vaultReady; if (vaults.root!==initialVault) await vaults.select(initialVault); }
   win = new BrowserWindow({ frame:false,width: 1440, height: 920, minWidth: 980, minHeight: 650, backgroundColor: '#f5f5f2', title: '简成笔记', icon: path.join(__dirname, '../assets/app-icon.ico'), show: false, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false } });
   require('./exports.cjs').installExportHandlers({register,getWindow:()=>win,getPath:()=>documentState?.path});
@@ -55,7 +69,6 @@ function register(name,handler){registerRoute(name,win,handler);}
   const scanTags=require('./tag-index.cjs').createTagIndex();
   const searchVault = require('./vault-search.cjs').createVaultSearch();
   win.once('closed', searchVault.dispose);
-  if(initialVault)await vaults.select(initialVault);
   const sessionFile=path.join(app.getPath('userData'),draftPrefix+'tabs-session.json');
   register('session-write',async ui=>{if(!ui||!Array.isArray(ui.entries)||JSON.stringify(ui).length>40*1024*1024)throw Error('标签恢复数据过大');const documents=Object.fromEntries([...tabStates,[activeTab,documentState]]);await atomicSave(sessionFile,JSON.stringify({ui,documents}));return true;});
   register('session-read',async()=>{if(initialFile)return null;let saved;try{saved=JSON.parse(await fs.readFile(sessionFile,'utf8'));}catch{return null;}for(const tab of saved.ui.entries){let doc=saved.documents[tab.id]||null;if(doc&&!tab.data?.dirty){try{doc=await readDocument(doc.path);tab.reload=true;}catch{if(tab.data)tab.data.dirty=true;}}tabStates.set(tab.id,doc);const visit=node=>{const src=node?.attrs?.src;if(typeof src==='string'&&src.startsWith('file:')){try{const file=require('node:url').fileURLToPath(src),relative=path.relative(path.join(app.getPath('userData'),'draft-assets'),file);if(relative&&!relative.startsWith('..')&&!path.isAbsolute(relative))stagedImages.set(src,{path:file,name:path.basename(file)});}catch{}}for(const child of node?.content||[])visit(child);};visit(tab.data?.json);}activeTab=saved.ui.active;documentState=tabStates.get(activeTab)||null;return saved.ui;});
@@ -64,6 +77,7 @@ function register(name,handler){registerRoute(name,win,handler);}
   register('pick-document',async()=>{const result=await dialog.showOpenDialog(win,{title:'打开文档',filters,properties:['openFile']});return result.canceled?null:result.filePaths[0];});
   register('edit-command',command=>{if(!['copy','paste','cut'].includes(command))throw Error('无效编辑操作');win.webContents[command]();return true;});
   register('vault',async ({action,...data})=>{
+    await vaultReady;
     if(action==='state')return vaults.state();
     if(action==='manage-rename'||action==='manage-remove')return vaults.manage(action.slice(7),data.root,data.name);
     if(action==='manage-id'){if(!vaults.recent.includes(data.root))throw Error('未知仓库');clipboard.writeText(vaults.ids[data.root]||'');return true;}
@@ -144,10 +158,7 @@ function register(name,handler){registerRoute(name,win,handler);}
   win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   win.on('close', event => { if (dirty && !closing) { event.preventDefault(); if (!closePending) { closePending = true; win.webContents.send('request-close'); } } });
   win.once('ready-to-show', () => { if (!process.env.MOYE_TEST_PROFILE) win.show(); });
-  register('initial', async () => {
-    const file = initialFile || process.argv.find(arg => /\.(md|markdown|mdown|txt)$/i.test(arg) && path.isAbsolute(arg));
-    return file ? openFile(file) : null;
-  });
+  register('initial', () => initialFile ? openFile(initialFile) : null);
   register('open', async () => {
     const result = await dialog.showOpenDialog(win, { title: '打开 Markdown 文档', filters, properties: ['openFile'] });
     return result.canceled ? null : openFile(result.filePaths[0]);
@@ -203,6 +214,7 @@ function register(name,handler){registerRoute(name,win,handler);}
     await atomicSave(file,JSON.stringify({text:data.text,name:path.basename(data.name || '未命名.md')}),{encoding:'utf8',bom:false,eol:'\n'});
   });
   register('rename-document', async name => {
+    await vaultReady;
     if(typeof name!=='string' || !name.trim() || /[<>:"/\\|?*\x00-\x1f]/.test(name) || /[. ]$/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name))throw new Error('文件名包含无效字符');
     if(!/\.md$/i.test(name))name+='.md';
     if(!documentState)return {name};
@@ -311,7 +323,12 @@ function register(name,handler){registerRoute(name,win,handler);}
   win.loadFile(path.join(__dirname, '../dist/index.html'));
   return win;
 }
-app.whenReady().then(()=>createEditorWindow());
+function openWindows(files) {
+  for (const file of files.length ? files : [null]) {
+    createEditorWindow(file).catch(error => dialog.showErrorBox('简成笔记无法打开窗口', error.message));
+  }
+}
+app.whenReady().then(()=>openWindows(startupFiles));
 app.on('window-all-closed', async () => {
   // Draft assets survive restarts so recovered unsaved documents retain their images.
   app.quit();

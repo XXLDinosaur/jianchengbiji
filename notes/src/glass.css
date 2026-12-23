@@ -219,6 +219,49 @@ body.rich-mode.floating .brand,body.floating .file-actions,body.floating #saveSt
 .tiptap li:has(>h6)::marker{font-size:.67em;font-weight:700}
 #brushBtn.continuous{box-shadow:inset 0 -3px var(--accent)}
 #brushBtn.continuous::after{content:' ∞'}
+#typingHighlight {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 5px;
+  margin-bottom: 9px;
+  font-size: 13px;
+}
+#typingHighlight span {
+  display: flex;
+  align-items: center;
+  width: 30px;
+  height: 17px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 32%, var(--panel));
+}
+#typingHighlight span::before {
+  content: '';
+  margin-left: 2px;
+  width: 13px;
+  height: 13px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px #0003;
+}
+#typingHighlight[aria-checked=true] span { background: var(--accent); }
+#typingHighlight[aria-checked=true] span::before { transform: translateX(13px); }
+#highlightPalette button[aria-pressed=true]::after {
+  content: '';
+  display: block;
+  margin: -2px auto 0;
+  width: 6px;
+  height: 11px;
+  border: solid #182337;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.rich-mode #highlightBtn.typing-highlight {
+  background: var(--highlight-color);
+  color: #182337;
+  border-radius: 0 !important;
+}
 .scheme-default{font-size:11px;white-space:nowrap;color:var(--muted)}
 .scheme-default[aria-pressed=true]{color:var(--accent);background:var(--accent-soft)}
 .rich-mode .brand-mark,.rich-mode.custom-colors .brand-mark{background:transparent;border:0;box-shadow:none;width:42px;height:42px}

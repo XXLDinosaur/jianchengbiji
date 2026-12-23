@@ -33,7 +33,7 @@ export function installDocumentUI({getEditor,api,checked,locked,toast}){
  document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.hidden=true;});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeFile();menu.hidden=true;}});
  const heading=document.querySelector('.file-heading');
- const fitTitle=()=>{const center=innerWidth/2,left=appMotto.getBoundingClientRect().right,right=fileButton.getBoundingClientRect().left;heading.style.maxWidth=Math.max(0,2*Math.min(center-left,right-center)-24)+'px';};
+ const fitTitle=()=>{const center=innerWidth/2,left=$('appMotto').getBoundingClientRect().right,right=fileButton.getBoundingClientRect().left;heading.style.maxWidth=Math.max(0,2*Math.min(center-left,right-center)-24)+'px';};
  new ResizeObserver(fitTitle).observe(document.querySelector('.topbar'));
  installHelp();
  installGlassSelects();

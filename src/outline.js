@@ -1,6 +1,67 @@
 import { headingLabel } from './number-label.js';
 const $ = id => document.getElementById(id);
 const panel = $('documentOutline'), list = $('outlineList'), scroll = $('documentScroll');
+const splitter = document.createElement('div');
+splitter.id = 'outlineResize';
+splitter.tabIndex = 0;
+splitter.title = '拖动调整导航宽度，双击恢复默认';
+splitter.setAttribute('role', 'separator');
+splitter.setAttribute('aria-label', '调整导航宽度');
+splitter.setAttribute('aria-orientation', 'vertical');
+splitter.setAttribute('aria-controls', panel.id);
+panel.after(splitter);
+const widthKey = 'moye.outline.width';
+const minWidth = 190;
+const maxWidth = () => Math.max(minWidth, Math.floor(panel.parentElement.clientWidth - 456));
+let preferred = Number(localStorage.getItem(widthKey)) || null, drag;
+function layout() {
+  const width = preferred ?? (innerWidth <= 1150 ? minWidth : 225);
+  const actual = Math.round(Math.max(minWidth, Math.min(width, maxWidth())));
+  panel.style.flexBasis = actual + 'px';
+  panel.style.width = actual + 'px';
+  splitter.setAttribute('aria-valuemin', minWidth);
+  splitter.setAttribute('aria-valuemax', maxWidth());
+  splitter.setAttribute('aria-valuenow', actual);
+  splitter.setAttribute('aria-valuetext', actual + ' 像素');
+}
+function saveWidth() {
+  if (preferred === null) localStorage.removeItem(widthKey);
+  else localStorage.setItem(widthKey, String(preferred));
+}
+function resetWidth() { preferred = null; saveWidth(); layout(); }
+function setWidth(value) {
+  preferred = Math.round(Math.max(minWidth, Math.min(value, maxWidth())));
+  layout();
+}
+splitter.onpointerdown = e => {
+  if (e.button !== 0 || drag) return;
+  e.preventDefault();
+  drag = {id:e.pointerId, start:e.clientX, width:panel.offsetWidth, previous:preferred};
+  splitter.setPointerCapture(e.pointerId);
+  document.body.classList.add('resizing-outline');
+};
+splitter.onpointermove = e => {
+  if (drag?.id === e.pointerId) setWidth(drag.width + e.clientX - drag.start);
+};
+function finishResize(e) {
+  if (drag?.id !== e.pointerId) return;
+  if (e.type === 'pointerup') saveWidth();
+  else { preferred = drag.previous; layout(); }
+  drag = null;
+  document.body.classList.remove('resizing-outline');
+}
+splitter.onpointerup = splitter.onpointercancel = splitter.onlostpointercapture = finishResize;
+splitter.ondblclick = resetWidth;
+splitter.onkeydown = e => {
+  const step = e.shiftKey ? 40 : 10;
+  const widths = { ArrowLeft: panel.offsetWidth - step, ArrowRight: panel.offsetWidth + step, Home: minWidth, End: maxWidth() };
+  if (e.key === 'Enter') resetWidth();
+  else if (Object.hasOwn(widths, e.key)) { setWidth(widths[e.key]); saveWidth(); }
+  else return;
+  e.preventDefault();
+};
+new ResizeObserver(layout).observe(panel.parentElement);
+layout();
 let headings = [], buttons = [], frame = 0, rebuild = false;
 const collapsed = new WeakSet();
 let rows = [], parents = [];
@@ -88,5 +149,10 @@ function followCaret(){
  if(index<0)return;while(rows[index]?.hidden&&parents[index]>=0)index=parents[index];for(let i=0;i<buttons.length;i++){if(i===index)buttons[i].setAttribute('aria-current','location');else buttons[i].removeAttribute('aria-current');}
  if(!panel.hidden&&!list.hidden){const r=buttons[index].getBoundingClientRect(),b=list.getBoundingClientRect();if(r.top<b.top||r.bottom>b.bottom)buttons[index].scrollIntoView({block:'nearest'});}
 }
-document.addEventListener('editor-caret',()=>requestAnimationFrame(followCaret));
-$('editor').addEventListener('click',()=>requestAnimationFrame(followCaret));
+let caretFrame=0;
+function scheduleCaret() {
+ if (caretFrame || panel.hidden || list.hidden) return;
+ caretFrame=requestAnimationFrame(()=>{caretFrame=0;followCaret();});
+}
+document.addEventListener('editor-caret',scheduleCaret);
+$('editor').addEventListener('click',scheduleCaret);

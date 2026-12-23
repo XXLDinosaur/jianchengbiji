@@ -1,75 +1,52 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard, net } = require('electron');
+const { app, dialog, shell, Menu, clipboard, net } = require('electron');
+if (process.env.MOYE_TEST_PROFILE) app.setPath('userData', process.env.MOYE_TEST_PROFILE);
+const {claimInstance,startWindows,findDocument} = require('./document-windows.cjs');
+if (!claimInstance()) { app.quit(); return; }
+
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const {createUpdates} = require('./updates.cjs');
-const { readDocument, atomicSave, hash } = require('./files.cjs');
+const { atomicSave, hash } = require('./files.cjs');
 const { relocateImages, prepareMarkdown } = require('../dist/document.cjs');
 let imageStagingDirectory;
 const stagedImages = new Map();
 const {renderVector}=require('./vector-image.cjs');
 const { collectResources, encodePath } = require('./resources.cjs');
-if (process.env.MOYE_TEST_PROFILE) app.setPath('userData', process.env.MOYE_TEST_PROFILE);
-let win, documentState = null, dirty = false, closing = false, closePending = false;
-const filters = [{ name: 'Markdown 文档', extensions: ['md', 'markdown', 'mdown', 'txt'] }];
-const state = () => ({ path: documentState?.path || null, name: documentState ? path.basename(documentState.path) : '未命名.md', text: documentState?.text || '', encoding: documentState?.encoding || 'utf8' });
-async function openFile(file) {
-  const next = await readDocument(file);
-  documentState = next;
-  return state();
-}
-function register(name, handler) {
-  ipcMain.handle(name, async (event, ...args) => {
-    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('无效请求');
-    try { return await handler(...args); } catch (error) { return { error: error.message }; }
-  });
+function restoreDraftImages(text) {
+  const root=path.join(app.getPath('userData'),'draft-assets')+path.sep;
+  for (const image of prepareMarkdown(text).images) {
+    if (!image.src.startsWith('file:')) continue;
+    const file=require('node:url').fileURLToPath(image.src);
+    if (file.startsWith(root)) stagedImages.set(image.src,{path:file,name:path.basename(file)});
+  }
 }
 app.whenReady().then(() => {
   app.setAppUserModelId('local.moye.markdown');
-  win = new BrowserWindow({ frame:false, width: 1440, height: 920, minWidth: 980, minHeight: 650, backgroundColor: '#f5f5f2', title: '简成文档', icon: path.join(__dirname, '../assets/app-icon.ico'), show: false, autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false } });
   Menu.setApplicationMenu(null);
   const updates = createUpdates({current:app.getVersion(),stateFile:path.join(app.getPath('userData'),'update-check.json'),
     fetch:(url,options)=>net.fetch(url,options),openExternal:url=>shell.openExternal(url),openPath:file=>shell.openPath(file)});
+  startWindows(workspace=>installHandlers(workspace,updates),restoreDraftImages);
+});
+app.on('window-all-closed',()=>app.quit());
+
+function installHandlers({win,register,get,state,filters},updates) {
   register('updates-check', mode => updates.check(mode));
   register('updates-open', request => updates.open(request,async name => {
     const result = await dialog.showSaveDialog(win,{title:'保存简成文档安装包',
       defaultPath:path.join(app.getPath('downloads'),name),filters:[{name:'Windows 安装包',extensions:['msi']}]});
     return result.canceled ? null : result.filePath;
   }));
-  require('./exports.cjs').installExportHandlers({register,getWindow:()=>win,getPath:()=>documentState?.path});
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', e => e.preventDefault());
-  win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  win.on('close', event => { if (dirty && !closing) { event.preventDefault(); if (!closePending) { closePending = true; win.webContents.send('request-close'); } } });
-  win.once('ready-to-show', () => { if (!process.env.MOYE_TEST_PROFILE) win.show(); });
+  require('./exports.cjs').installExportHandlers({register,getWindow:()=>win,getPath:()=>get().disk?.path});
   register('window-control', action => {
     if(action==='minimize')win.minimize();
     else if(action==='maximize'){if(win.isMaximized())win.unmaximize();else win.maximize();}
     else if(action==='close')win.close();
-    return {maximized:win.isMaximized()};
+    return {maximized:!win.isDestroyed() && win.isMaximized()};
   });
   register('edit-command', command => {if(!['copy','paste','cut'].includes(command))throw Error('无效编辑操作');win.webContents[command]();return true;});
-  register('initial', async () => {
-    const file = process.argv.find(arg => /\.(md|markdown|mdown|txt)$/i.test(arg) && path.isAbsolute(arg));
-    return file ? openFile(file) : null;
-  });
-  register('open-dropped-document', async file => {
-    if (typeof file !== 'string' || !path.isAbsolute(file) || !/\.(md|markdown|mdown|txt)$/i.test(file))
-      throw Error('请从本地文件夹拖入 Markdown 或 TXT 文档');
-    return openFile(file);
-  });
-  register('open', async () => {
-    const result = await dialog.showOpenDialog(win, { title: '打开 Markdown 文档', filters, properties: ['openFile'] });
-    return result.canceled ? null : openFile(result.filePaths[0]);
-  });
-  register('new', () => { documentState = null; return state(); });
-  register('dirty', value => { dirty = Boolean(value); win.setTitle(`${dirty ? '● ' : ''}${documentState ? path.basename(documentState.path) : '未命名'} — 简成文档`); });
-  register('confirm-leave', async () => {
-    const { response } = await dialog.showMessageBox(win, { type: 'question', title: '保存修改', message: '当前文档有未保存的修改', buttons: ['保存', '不保存', '取消'], defaultId: 0, cancelId: 2, noLink: true });
-    return ['save', 'discard', 'cancel'][response];
-  });
-  register('save', async ({ text, saveAs, automatic = false, suggestedName }) => {
+  register('save', async ({ text, saveAs, automatic = false, suggestedName, id }) => {
+    const tab = get(id), documentState = tab.disk;
     if (typeof text !== 'string' || Buffer.byteLength(text) > 40 * 1024 * 1024) throw new Error('文档内容过大。');
     let target = documentState?.path;
     if (automatic && !target) throw new Error('文档尚未选择保存位置');
@@ -90,6 +67,8 @@ app.whenReady().then(() => {
         if(!destination?.isDirectory())throw new Error('选择的保存文件夹不可用，当前编辑内容已保留，请选择有效位置。');
       }
     }
+    const owner = findDocument(target);
+    if (owner && owner.tab !== tab) throw Error('这个文件已在其他标签中打开，请选择其他文件名。');
     if (documentState && target === documentState.path) {
       const disk = await fs.readFile(target).catch(e => { if (e.code === 'ENOENT') return null; throw e; });
       if (!disk || hash(disk) !== documentState.hash) {
@@ -102,24 +81,18 @@ app.whenReady().then(() => {
       stagedImages, prepareMarkdown, relocateImages, writeImage });
     const format = documentState || { encoding: 'utf8', bom: false, eol: '\n' };
     const digest = await atomicSave(target, text, format);
-    documentState = { ...format, path: target, text, hash: digest };
-    return state();
-  });
-  register('draft-read', async () => { try { const data=JSON.parse(await fs.readFile(path.join(app.getPath('userData'),'draft.json'),'utf8'));const draftRoot=path.join(app.getPath('userData'),'draft-assets')+path.sep;for(const image of prepareMarkdown(data.text).images){if(image.src.startsWith('file:')){const file=require('node:url').fileURLToPath(image.src);if(file.startsWith(draftRoot))stagedImages.set(image.src,{path:file,name:path.basename(file)});}}return data; } catch { return null; } });
-  register('draft-write', async data => {
-    const file=path.join(app.getPath('userData'),'draft.json');
-    if(data===null) { await fs.unlink(file).catch(e=>{if(e.code!=='ENOENT')throw e;}); return; }
-    if(typeof data.text!=='string' || Buffer.byteLength(data.text)>40*1024*1024)throw new Error('草稿过大');
-    await atomicSave(file,JSON.stringify({text:data.text,name:path.basename(data.name || '未命名.md')}),{encoding:'utf8',bom:false,eol:'\n'});
+    tab.disk = { ...format, path: target, text, hash: digest };
+    return state(tab);
   });
   register('rename-document', async name => {
+    const tab=get(),documentState=tab.disk;
     if(typeof name!=='string' || !name.trim() || /[<>:"/\\|?*\x00-\x1f]/.test(name) || /[. ]$/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name))throw new Error('文件名包含无效字符');
     if(!/\.md$/i.test(name))name+='.md';
-    if(!documentState)return {name};
-    const target=path.join(path.dirname(documentState.path),name);if(target===documentState.path)return state();
+    if(!documentState){tab.name=name;return {name};}
+    const target=path.join(path.dirname(documentState.path),name);if(target===documentState.path)return state(tab);
     if(hash(await fs.readFile(documentState.path))!==documentState.hash)throw new Error('文件已被外部修改，请重新打开后改名');
     await fs.copyFile(documentState.path,target,require('node:fs').constants.COPYFILE_EXCL);
-    await fs.unlink(documentState.path);documentState.path=target;return state();
+    await fs.unlink(documentState.path);documentState.path=target;return state(tab);
   });
   let normalBounds, wasMaximized, floating = false;
   register('float-window', enabled => {
@@ -182,7 +155,7 @@ app.whenReady().then(() => {
     }
     throw new Error('剪贴板中没有可用图片，请重新复制图片或使用“＋ 图片”选择文件。');
   });
-  async function writeImage(bytes, name, targetDocument = documentState?.path) {
+  async function writeImage(bytes, name, targetDocument = get().disk?.path) {
     if (bytes.length > 40 * 1024 * 1024) throw new Error('图片超过 40 MB，请缩小文件后重试。');
     const ext = path.extname(name).toLowerCase();
     if (!['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.avif'].includes(ext)) throw new Error('暂不支持这种图片格式，请使用 PNG、JPG、SVG 等常见格式。');
@@ -200,7 +173,8 @@ app.whenReady().then(() => {
     return { src: `${encodePath(folderName)}/${encodePath(uniqueName)}`, name: path.basename(name, ext) };
   }
   async function importImage(file) { return writeImage(await fs.readFile(file), path.basename(file)); }
-  register('resolve-images', sources => {
+  register('resolve-images', (sources,id) => {
+    const documentState=get(id).disk;
     if (!Array.isArray(sources) || sources.length > 10000) throw new Error('图片数量过多。');
     return sources.map(src => {
       if (typeof src !== 'string') return '';
@@ -213,11 +187,4 @@ app.whenReady().then(() => {
     });
   });
   register('external-link', async url => { if (typeof url === 'string' && /^https?:\/\//i.test(url)) await shell.openExternal(url); });
-  register('close-result', allow => { closePending = false; if (allow) { closing = true; win.close(); } });
-  win.loadFile(path.join(__dirname, '../dist/index.html'));
-});
-app.on('window-all-closed', async () => {
-  // Draft assets survive restarts so recovered unsaved documents retain their images.
-  app.quit();
-});
-
+}

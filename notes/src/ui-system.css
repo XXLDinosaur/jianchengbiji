@@ -21,13 +21,20 @@ body.rich-mode .window-controls button{width:30px;font-size:17px;padding:4px}
 body.rich-mode #documentTabs{min-height:32px;margin-top:0;margin-bottom:8px;gap:8px}
 body.rich-mode .document-tab{height:32px;flex-shrink:0}
 body.rich-mode .document-tab button{font-size:13px;font-weight:500;line-height:20px;padding:4px 8px}
-body.rich-mode .document-workspace{gap:12px;margin:0 var(--ui-edge);min-height:0}
+body.rich-mode .document-workspace{gap:0;margin:0 var(--ui-edge);min-height:0}
+body.rich-mode #sidebarResize{flex:0 0 12px;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none}
+#sidebarResize::before{content:"";background:currentColor;opacity:.24;width:3px;height:40px;border-radius:2px}
+body.resizing-sidebar #sidebarResize::before,#sidebarResize:is(:hover,:focus-visible)::before{opacity:.9;background:var(--accent);height:calc(100% - 16px)}
+body.resizing-sidebar,body.resizing-sidebar *{cursor:col-resize!important;user-select:none!important}
+body.rich-mode.floating #sidebarResize{display:none}
+@media print{#sidebarResize{display:none!important}}
 body.rich-mode #vaultPanel{box-sizing:border-box;flex:0 0 236px;width:236px;min-width:0;margin:0;padding:8px;gap:8px}
 body.rich-mode #vaultPanel :is(button,input,.vault-row,.outline-item,.vault-footer>strong,.vault-heading){font-size:13px;font-weight:500;line-height:20px}
 body.rich-mode #vaultPanel :is(button,input){padding:5px 8px;min-height:30px}
 body.rich-mode #vaultPanel :is(.sidebar-switcher,.nav-tabs){gap:4px;padding:3px}
 body.rich-mode #vaultPanel .vault-row{padding-top:5px;padding-bottom:5px;min-height:30px;border-radius:var(--ui-radius)}
-body.rich-mode #vaultPanel .outline-item{border-radius:var(--ui-radius);margin:4px 0}
+body.rich-mode #vaultPanel .vault-file-name{white-space:normal;overflow-wrap:anywhere;min-width:0}
+body.rich-mode #vaultPanel .outline-item{border-radius:var(--ui-radius);margin:4px 0;white-space:normal;overflow-wrap:anywhere;min-width:0}
 body.rich-mode #vaultPanel #documentOutline{padding:0;flex-basis:auto}
 body.rich-mode #vaultPanel .outline-heading{font-size:13px;font-weight:500;margin:8px 0}
 body.rich-mode .document-workspace #documentScroll{padding:0 0 28px;min-width:0}
@@ -36,7 +43,7 @@ body.rich-mode .page-caption,body.rich-mode .page-bottom{display:none}
 body.rich-mode .tiptap{max-width:1020px;margin:0 auto}
 body.rich-mode footer.word-status{height:24px;min-height:24px;margin:0 var(--ui-edge);padding:0;display:flex;justify-content:flex-end;align-items:center;border:0;border-radius:0;background:none;box-shadow:none;backdrop-filter:none;font-size:12px;color:var(--muted)}
 body.rich-mode footer.word-status [hidden]{display:none!important}
-body.rich-mode #wordCount{font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
+body.rich-mode #wordCount{font-size:12px;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
 body.rich-mode :is(dialog,.glass-context-menu,.glass-select-menu,.tool-popover){font-size:13px;line-height:1.5}
 body.rich-mode :is(.glass-context-menu,.glass-select-menu,#vaultContextMenu,#vaultChoices) button{padding:6px 10px;min-height:32px;font-size:13px;font-weight:500}
 body.rich-mode dialog :is(h2,.manager-title){font-size:16px;font-weight:600}

@@ -28,7 +28,7 @@ const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:
   }
   await button.click();await page.keyboard.press('Escape');assert.equal(await page.locator('#colorsDialog').evaluate(e=>e.open),true);await page.locator('#applyColors').click();await page.locator('#schemesDialog button.primary').click();
   const notes=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8')).name==='chengjian-notes';
-  assert.equal(await page.locator('#vaultPanel').count(),notes?1:0);assert.equal(await page.locator('#documentTabs').count(),notes?1:0);
+  assert.equal(await page.locator('#vaultPanel').count(),notes?1:0);assert.equal(await page.locator('#documentTabs:not([hidden])').count(),notes?1:0);
   console.log('PASS: URL disable/restore/open, external link shortcut, media lists, format painter, theme modes/popover and product boundary');
  }finally{if(app){await app.evaluate(({app})=>app.exit(0)).catch(()=>{});await app.close().catch(()=>{});}await fs.rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

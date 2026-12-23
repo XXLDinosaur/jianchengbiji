@@ -8,10 +8,10 @@ const os = require('node:os');
   try {
     const env = { ...process.env, MOYE_TEST_PROFILE: temp }; delete env.ELECTRON_RUN_AS_NODE;
     const packaged = process.argv.includes('--packaged');
-    app = await electron.launch({ executablePath: packaged ? process.env.MOYE_PACKAGED_EXE || path.join(root, require('../package.json').build.directories.output, 'win-unpacked/成简.exe') : require('electron'), args: packaged ? [] : [root], env });
+    app = await electron.launch({ executablePath: packaged ? process.env.MOYE_PACKAGED_EXE || path.join(root, require('../package.json').build.directories.output, 'win-unpacked/简成文档.exe') : require('electron'), args: packaged ? [] : [root], env });
     const page = await app.firstWindow(); page.setDefaultTimeout(10000);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
-    await page.waitForSelector('.tiptap');
+    await page.locator('#guideClose').click();await page.waitForSelector('.tiptap');
     const content = await page.locator('.tiptap').innerHTML();
 
     await page.locator('#colorsBtn').click();

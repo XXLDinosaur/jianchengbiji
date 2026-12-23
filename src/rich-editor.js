@@ -1,5 +1,6 @@
 import {installFileDrop,imageFile} from './file-drop.js';
-import { Editor } from '@tiptap/core';
+import { Editor, getTextBetween, getTextSerializersFromSchema } from '@tiptap/core';
+import { installDocuments } from './document-tabs.js';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
 import { TableKit } from '@tiptap/extension-table';
@@ -17,8 +18,7 @@ import { installDocumentUI, NoJump } from './document-ui.js';
 import { installShortcuts } from './shortcuts.js';
 
 const $ = id => document.getElementById(id), api = window.desktop;
-let autoTimer, autoPromise=null, autoPaused=false, draftSnapshot='';
-let editor, filePath = null, savedDocument = '', originalText = '', busy = false, toastTimer;
+let editor, busy = false, toastTimer;
 let prefs = {}; try { prefs = JSON.parse(localStorage.getItem('moye.rich.preferences') || localStorage.getItem('moye.preferences') || '{}'); } catch {}
 let zoom = clamp(Number(prefs.zoom) || 100, 50, 250);
 document.body.classList.toggle('dark', Boolean(prefs.dark));
@@ -49,28 +49,62 @@ function htmlFromMarkdown(text) {
   }
   return dom.innerHTML;
 }
-const snapshot = () => JSON.stringify(editor.getJSON());
-const dirty = () => editor && snapshot() !== savedDocument;
-const serialize = () => dirty() ? markdown.turndown(editor.getHTML()) + '\n' : originalText;
-const autoEnabled = () => $('autoSave').checked;
-$('autoSave').checked = localStorage.getItem('moye.autosave') !== 'false';
-$('autoSave').onchange=()=>{localStorage.setItem('moye.autosave',String(autoEnabled()));autoPaused=false;scheduleAutoSave();};
-function scheduleAutoSave(){
-  clearTimeout(autoTimer);if(!editor || !dirty() || !autoEnabled() || autoPaused || (!filePath && snapshot()===draftSnapshot))return;
-  autoTimer=setTimeout(()=>{
-    if(busy || autoPromise){scheduleAutoSave();return;}
-    autoPromise=(async()=>{try{if(filePath){if(!await save(false,true))throw new Error('实时保存未完成，请点击保存重试');}else{const captured=snapshot();await checked(api.draftWrite({name:$('fileName').textContent,text:serialize()}));draftSnapshot=captured;refresh();}}catch(e){autoPaused=true;toast(e.message);refresh();}finally{autoPromise=null;scheduleAutoSave();}})();
-  },900);
+
+const totals = new WeakMap();
+const number = new Intl.NumberFormat('zh-CN');
+const count = text => text.replace(/\s/g,'').length;
+function refreshCount() {
+  const {doc,selection}=editor.state;
+  // ProseMirror documents are immutable. Moving the caret or dragging a selection
+  // should not serialize the whole document, restart autosave or rebuild search.
+  if (!totals.has(doc)) totals.set(doc,count(editor.getText()));
+  const total=number.format(totals.get(doc));
+  let label=total+' 字', description='全文 '+label;
+  if (!selection.empty && !selection.node) {
+    const textSerializers=getTextSerializersFromSchema(editor.schema);
+    const selected=selection.ranges.reduce((sum,{$from,$to})=>
+      sum+count(getTextBetween(doc,{from:$from.pos,to:$to.pos},{textSerializers})),0);
+    const value=number.format(selected);
+    label=value+'/'+label;
+    description='选中 '+value+' 字，全文 '+total+' 字';
+  }
+  $('wordCount').textContent=label;
+  $('wordCount').setAttribute('aria-label',description);
+  $('wordCount').title=description;
 }
 
+const jobs=[];
+async function locked(action) {
+  if (busy) return new Promise(resolve=>jobs.push({action,resolve}));
+  busy=true;
+  const before=editor;
+  before?.setEditable(false,false);
+  document.querySelectorAll('.file-actions button').forEach(b=>b.disabled=true);
+  try {
+    await documents.waitForSaves();
+    return await action();
+  } catch(error) {
+    toast(error.message);
+  } finally {
+    busy=false;
+    if (editor && !editor.isDestroyed) {
+      editor.setEditable(true,false);
+      if (before && before!==editor && !document.querySelector('dialog[open]')) editor.view.focus();
+    }
+    document.querySelectorAll('.file-actions button').forEach(b=>b.disabled=false);
+    const next=jobs.shift();
+    if(next) next.resolve(locked(next.action));
+  }
+}
 function selectedImage() { const node = editor?.state.selection.node; return node?.type.name === 'image' ? node : null; }
 function refresh() {
   if (!editor) return;
-  $('saveState').textContent = dirty() ? (!filePath && draftSnapshot===snapshot()?'草稿已保存':'未保存') : filePath ? '已保存' : '新文档';
-  $('autoSaveHint').textContent = autoPaused ? '保存未完成，请手动保存重试' : !autoEnabled() ? '自动保存已关闭' : !filePath ? (dirty() && draftSnapshot !== snapshot() ? '正在保存草稿…' : '草稿保存在本机 · 使用保存选择文档位置') : dirty() ? '正在实时保存…' : '所有内容已实时保存';
-  $('wordCount').textContent = `${editor.getText().replace(/\s/g, '').length.toLocaleString()} 字`;
-  $('status').textContent = filePath || '可拖入 Markdown 文档或图片'; $('status').title = filePath || '';
-  api.dirty(dirty()); scheduleAutoSave(); document.dispatchEvent(new Event('document-updated'));
+  documents.update();
+  document.dispatchEvent(new Event('document-updated'));
+  refreshSelection();
+}
+function refreshSelection() {
+  refreshCount();
   $('tableTools').hidden = !editor.isActive('table');
   
   $('blockType').value = String(editor.isActive('heading') ? editor.getAttributes('heading').level : 0);
@@ -85,7 +119,7 @@ const RichImage = Image.extend({
     const dom = document.createElement('span'); dom.className = 'rich-image inline-image'; dom.contentEditable = 'false';
     const img = document.createElement('img'); img.draggable = false;
     const handle = document.createElement('button'); handle.className = 'resize-handle'; handle.title = '拖动调整图片大小'; handle.setAttribute('aria-label', handle.title); dom.append(img, handle);
-    async function paint() { img.alt = current.attrs.alt || ''; dom.style.cssText=current.attrs.wordStyle || '';img.style.width = current.attrs.width ? `${current.attrs.width}px` : ''; const seq = ++request; try { const sources = await checked(api.resolveImages([current.attrs.src])); if (seq === request) { if (sources[0]) img.src = sources[0]; else img.removeAttribute('src'); } } catch (e) { toast(e.message); } }
+    async function paint() { img.alt = current.attrs.alt || ''; dom.style.cssText=current.attrs.wordStyle || '';img.style.width = current.attrs.width ? `${current.attrs.width}px` : ''; const seq = ++request; try { const sources = await checked(api.resolveImages([current.attrs.src],instance.options.documentId)); if (seq === request) { if (sources[0]) img.src = sources[0]; else img.removeAttribute('src'); } } catch (e) { toast(e.message); } }
     img.addEventListener('click', () => { if (!busy) instance.commands.setNodeSelection(getPos()); });
     img.addEventListener('dblclick', event => { event.preventDefault(); showImage(img); });
     handle.addEventListener('pointerdown', event => {
@@ -102,41 +136,16 @@ const RichImage = Image.extend({
     return { dom, update(next) { if (next.type !== current.type) return false; current = next; paint(); return true; }, selectNode() { dom.classList.add('ProseMirror-selectednode'); }, deselectNode() { dom.classList.remove('ProseMirror-selectednode'); }, stopEvent: event => event.target === handle, ignoreMutation: () => true, destroy() { request++; } };
   }; }
 });
-function createEditor(content) {
-  editor?.destroy();
-  editor = new Editor({ element: $('editor'), extensions: [ListMedia, NoJump, Numbering, TextHighlight, Formula, HeadingListItem, WordStyles, WordText, StarterKit.configure({ listItem:false, link: { openOnClick: false, autolink:false, linkOnPaste:false } }), RichImage.configure({ allowBase64: true, inline:true }), TableKit.configure({ table: { resizable: true } }), TaskList, TaskItem.configure({ nested: true, HTMLAttributes: { 'data-type': 'taskItem' } })], content: htmlFromMarkdown(content), editorProps: { attributes: { 'aria-label': '文档编辑区', spellcheck: 'false' }, handlePaste: (_view, event) => {
+function createEditor(tab, restored) {
+  return new Editor({ element:tab.host, documentId:tab.id, extensions: [ListMedia, NoJump, Numbering, TextHighlight, Formula, HeadingListItem, WordStyles, WordText, StarterKit.configure({ listItem:false, link: { openOnClick: false, autolink:false, linkOnPaste:false } }), RichImage.configure({ allowBase64: true, inline:true }), TableKit.configure({ table: { resizable: true } }), TaskList, TaskItem.configure({ nested: true, HTMLAttributes: { 'data-type': 'taskItem' } })], content: restored || htmlFromMarkdown(tab.text), editorProps: { attributes: { 'aria-label': '文档编辑区', spellcheck: 'false' }, handlePaste: (_view, event) => {
       const html=event.clipboardData?.getData('text/html') || '', plain=event.clipboardData?.getData('text/plain') || '';
       if (/mso-|<m:oMath|msEquation|<math\b/i.test(html)) {event.preventDefault();const from=editor.state.selection.from,to=editor.state.selection.to;locked(async()=>{const result=await checked(api.pasteWord({html,plain}));const normalized=normalizeWordHTML(result.html);editor.chain().insertContentAt({from,to},normalized).run();});return true;}
-      if ([...(event.clipboardData?.items || [])].some(item => item.type.startsWith('image/'))) { event.preventDefault(); importImages('paste'); return true; } return false; } }, onUpdate: refresh, onSelectionUpdate: () => { refresh(); document.dispatchEvent(new Event('editor-caret')); } });
+      if ([...(event.clipboardData?.items || [])].some(item => item.type.startsWith('image/'))) { event.preventDefault(); importImages('paste'); return true; } return false; } }, onUpdate: event => { if (event.editor===editor) refresh(); },
+    onSelectionUpdate: event => {
+      if (event.editor!==editor) return;
+      refreshSelection(); document.dispatchEvent(new Event('editor-caret'));
+    } });
 }
-function load(data) { clearTimeout(autoTimer);autoPaused=false;draftSnapshot=''; filePath = data.path; originalText = data.text; createEditor(data.text); savedDocument = snapshot(); $('fileName').textContent = data.name; $('encodingLabel').textContent = data.encoding === 'utf16le' ? 'UTF-16 LE' : 'UTF-8'; $('documentScroll').scrollTop = 0; refresh(); }
-async function locked(action) { if(autoPromise)await autoPromise; if (busy) return; busy = true; editor?.setEditable(false, false); document.querySelectorAll('.file-actions button').forEach(b => b.disabled = true); try { return await action(); } catch (e) { toast(e.message); } finally { busy = false; editor?.setEditable(true, false); document.querySelectorAll('.file-actions button').forEach(b => b.disabled = false); } }
-async function save(saveAs = false, automatic = false) {
-  const capturedSnapshot=snapshot();
-  const text = serialize();
-  const result = await checked(api.save({ text, saveAs, automatic, suggestedName:$('fileName').textContent })); if (!result) return false;
-  filePath = result.path;
-  if (result.text !== text) {
-    const oldImages = prepareMarkdown(text).images, nextImages = prepareMarkdown(result.text).images;
-    const relocated = new Map(oldImages.map((img, i) => [img.src, nextImages[i]?.src || img.src]));
-    const tr = editor.state.tr;
-    editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image' && relocated.has(node.attrs.src)) tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: relocated.get(node.attrs.src) }); });
-    editor.view.dispatch(tr.setMeta('addToHistory', false));
-  }
-  originalText = result.text; savedDocument = automatic ? capturedSnapshot : snapshot(); $('fileName').textContent = result.name; autoPaused=false;await checked(api.draftWrite(null));refresh(); if(!automatic)toast('文档已保存'); return true;
-}
-async function canLeave() { if (!dirty()) return true; const answer = await checked(api.confirmLeave()); return answer === 'discard' || (answer === 'save' && await save()); }
-$('newBtn').onclick = () => locked(async () => { if (await canLeave()) {await checked(api.draftWrite(null));load(await checked(api.newDocument()));} });
-async function openDocument(pick) {
-  if (!await canLeave()) return;
-  const data = await checked(pick());
-  if (!data) return;
-  load(data);
-  $('helpDialog')?.close();
-  await checked(api.draftWrite(null));
-}
-$('openBtn').onclick = () => locked(() => openDocument(() => api.open()));
-$('saveBtn').onclick = () => locked(() => save()); $('saveAsBtn').onclick = () => locked(() => save(true));
 const commands = { undo: 'undo', redo: 'redo', bold: 'toggleBold', italic: 'toggleItalic', strike: 'toggleStrike', bullet: 'toggleBulletList', ordered: 'toggleOrderedList', task: 'toggleTaskList', quote: 'toggleBlockquote', code: 'toggleCodeBlock' };
 document.querySelectorAll('[data-command]').forEach(button=>{button.onmousedown=e=>e.preventDefault();button.onclick=()=>{if(busy)return;if(button.dataset.command==='ordered')applyList(editor,'orderedList','decimal',true);else if(button.dataset.command==='bullet')applyList(editor,'bulletList','decimal',true);else {const level=editor.isActive('heading')?editor.getAttributes('heading').level:null;editor.chain().focus()[commands[button.dataset.command]]().run();if(level && button.dataset.command==='bullet')editor.commands.setHeading({level});}refresh();};});
 $('blockType').onchange = () => { if (busy) return; const level = Number($('blockType').value); if (level) editor.chain().focus().setHeading({ level }).run(); else editor.chain().focus().setParagraph().run(); refresh(); };
@@ -155,17 +164,16 @@ async function importImages(kind, files = [], dropPosition = null) {
       if (accepted.length > 20) throw new Error('一次最多拖入 20 张图片');
       for (const file of accepted) { try { if (file.size > 40 * 1024 * 1024) throw new Error('图片超过 40 MB'); results.push(await checked(api.droppedImage({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }))); } catch(e) { errors.push(`${file.name}：${e.message}`); } }
     } else { const result = await checked(kind === 'paste' ? api.pasteImage() : api.image()); if (result) results.push(result); }
+    if (results.length) { editor.chain().focus().insertContentAt(Math.min(position, editor.state.doc.content.size), results.map(img => ({ type: 'paragraph', content:[{ type: 'image', attrs: { src: img.src, alt: img.name, width:img.width || null } }] })).concat({ type: 'paragraph' })).run(); toast(`已插入 ${results.length} 张图片 · Ctrl+S 保存`); }
+    if (errors.length) toast(errors[0]);
   });
-  if (results.length) { editor.chain().focus().insertContentAt(Math.min(position, editor.state.doc.content.size), results.map(img => ({ type: 'paragraph', content:[{ type: 'image', attrs: { src: img.src, alt: img.name, width:img.width || null } }] })).concat({ type: 'paragraph' })).run(); toast(`已插入 ${results.length} 张图片 · Ctrl+S 保存`); }
-  if (errors.length) toast(errors[0]);
 }
 $('imageBtn').onclick = () => importImages('picker');
 installFileDrop({
   isBusy:() => busy, toast,
   async openDocuments(files) {
-    if (files.length !== 1) { toast('简成文档一次打开一篇，请每次拖入一个文档'); return; }
     await startup;
-    await locked(() => openDocument(() => api.openDroppedDocument(files[0])));
+    await documents.openDropped(files);
   },
   async insertImages(files,coords) {
     await startup;
@@ -193,15 +201,13 @@ $('viewerClose').onclick = () => $('lightbox').close(); $('viewerFit').onclick =
 stage.addEventListener('wheel', e => { e.preventDefault(); const b = stage.getBoundingClientRect(); viewerZoom(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - b.left, e.clientY - b.top); }, { passive: false });
 stage.addEventListener('pointerdown', e => { if (e.button !== 0) return; stage.setPointerCapture(e.pointerId); const start = { x: e.clientX, y: e.clientY, vx: viewer.x, vy: viewer.y }; const move = e => { viewer.x = start.vx + e.clientX - start.x; viewer.y = start.vy + e.clientY - start.y; paintViewer(); }; const done = () => { stage.removeEventListener('pointermove', move); stage.removeEventListener('pointerup', done); stage.removeEventListener('pointercancel', done); }; stage.addEventListener('pointermove', move); stage.addEventListener('pointerup', done); stage.addEventListener('pointercancel', done); });
 installShortcuts({ blocked: () => busy || !editor, setBlock: level => { $('blockType').value = String(level); $('blockType').onchange(); } });
-api.onClose(async () => { if (busy) { api.closeResult(false); return; } await locked(async () => { let allow = false; try { if(autoEnabled() && !filePath && dirty()){await checked(api.draftWrite({text:serialize(),name:$('fileName').textContent}));allow=true;}else allow = await canLeave(); } finally { api.closeResult(allow); } }); });
+const documents=installDocuments({
+  api,checked,locked,isBusy:()=>busy,toast,createEditor,
+  setEditor:instance=>{editor=instance;},refresh,markdown,welcome
+});
+installWorkbench({getEditor:()=>editor,isBusy:()=>busy,toast,locked,rename:documents.rename});
+installDocumentUI({getEditor:()=>editor,api,checked,locked,toast});
 setZoom(zoom);
 import('./custom-colors.js');
-const startup = (async () => { try { const initial = await checked(api.initial()); const draft=initial?null:await checked(api.draftRead()); load(initial || (draft?{path:null,...draft}:{ path: null, name: '未命名.md', text: welcome }));if(draft){savedDocument='';refresh();toast('已恢复上次未命名草稿');} } catch(e) { load({ path: null, name: '未命名.md', text: '' }); toast(e.message); } })();
-
-
 import('./outline.js');
-
-installWorkbench({getEditor:()=>editor, isBusy:()=>busy, toast, locked, save, rename:async name=>{if(filePath && dirty() && !(await save()))return false;const result=await checked(api.renameDocument(name));if(result.path)filePath=result.path;$('fileName').textContent=result.name;if(!filePath && autoEnabled())await checked(api.draftWrite({text:serialize(),name:result.name}));refresh();return true;}});
-
-installDocumentUI({getEditor:()=>editor,api,checked,locked,toast});
-
+const startup=locked(documents.start);
